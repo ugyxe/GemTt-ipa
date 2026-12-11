@@ -1,0 +1,58 @@
+name: Build TikTheme iOS Dylib
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: 'Direct URL to decrypted TikTok .ipa (optional)'
+        required: false
+        type: string
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile TikTheme.dylib (arm64, iOS 14+)
+        run: |
+          mkdir -p build
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=14.0 \
+            -dynamiclib \
+            -fobjc-arc \
+            -O2 \
+            -I. \
+            -framework UIKit \
+            -framework Foundation \
+            -framework QuartzCore \
+            -framework CoreGraphics \
+            -install_name @rpath/TikTheme.dylib \
+            -o build/TikTheme.dylib \
+            Tweak.m \
+            TTThemeConfig.m \
+            TTThemeEngine.m \
+            TTThemeSettingsViewController.m
+          codesign --force --sign - build/TikTheme.dylib
+          ls -lh build/TikTheme.dylib
+      - name: Upload TikTheme.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: TikTheme-dylib
+          path: build/TikTheme.dylib
+      - name: Inject into decrypted IPA (optional)
+        if: ${{ inputs.ipa_url != '' }}
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          python3 -m pip install --upgrade pip pyzule-rw
+          curl -L "$IPA_URL" -o build/input.ipa
+          cyan -i build/input.ipa -o build/TikTok-TikTheme.ipa -f build/TikTheme.dylib --overwrite
+      - name: Upload patched IPA
+        if: ${{ inputs.ipa_url != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: TikTok-TikTheme-IPA
+          path: build/TikTok-TikTheme.ipa
